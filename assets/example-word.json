@@ -1,0 +1,39 @@
+{
+  "product": "WordTools",
+  "office_app": "word",
+  "version": "1.0.0",
+  "description": "Word 工具示例",
+  "tab": {
+    "label": "我的Word工具"
+  },
+  "groups": [
+    {
+      "label": "常用",
+      "buttons": [
+        {
+          "id": "BtnDocInfo",
+          "label": "文档信息",
+          "tag": "docinfo",
+          "icon": "default",
+          "screentip": "查看当前文档信息",
+          "supertip": "显示当前文档的名称与段落数量。",
+          "action": {
+            "mode": "inline_code",
+            "inline_code": "if active_doc is None:\n    info('提示', '请先打开一个 Word 文档。')\nelse:\n    info('文档信息', '名称：' + active_doc.Name + '；段落数：' + str(active_doc.Paragraphs.Count))"
+          }
+        },
+        {
+          "id": "BtnInsertTime",
+          "label": "插入时间戳",
+          "tag": "inserttime",
+          "icon": "default",
+          "screentip": "在光标处插入当前时间",
+          "action": {
+            "mode": "inline_code",
+            "inline_code": "import datetime\nif selection is None:\n    info('提示', '请先打开一个 Word 文档。')\nelse:\n    selection.TypeText(datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'))\n    info('完成', '已在光标处插入时间戳。')"
+          }
+        }
+      ]
+    }
+  ]
+}

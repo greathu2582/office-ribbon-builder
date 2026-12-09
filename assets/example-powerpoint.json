@@ -1,0 +1,39 @@
+{
+  "product": "PptTools",
+  "office_app": "powerpoint",
+  "version": "1.0.0",
+  "description": "PPT 工具示例",
+  "tab": {
+    "label": "我的PPT工具"
+  },
+  "groups": [
+    {
+      "label": "常用",
+      "buttons": [
+        {
+          "id": "BtnSlideInfo",
+          "label": "文稿信息",
+          "tag": "slideinfo",
+          "icon": "default",
+          "screentip": "查看当前演示文稿信息",
+          "supertip": "显示演示文稿名称与幻灯片总数。",
+          "action": {
+            "mode": "inline_code",
+            "inline_code": "if presentation is None:\n    info('提示', '请先打开一个演示文稿。')\nelse:\n    info('演示文稿', '名称：' + presentation.Name + '；共 ' + str(presentation.Slides.Count) + ' 页')"
+          }
+        },
+        {
+          "id": "BtnAddSlide",
+          "label": "新建幻灯片",
+          "tag": "addslide",
+          "icon": "default",
+          "screentip": "在末尾添加一页空白幻灯片",
+          "action": {
+            "mode": "inline_code",
+            "inline_code": "if presentation is None:\n    info('提示', '请先打开一个演示文稿。')\nelse:\n    n = presentation.Slides.Count\n    presentation.Slides.Add(n + 1, 12)\n    info('完成', '已在末尾添加第 ' + str(n + 1) + ' 页幻灯片。')"
+          }
+        }
+      ]
+    }
+  ]
+}

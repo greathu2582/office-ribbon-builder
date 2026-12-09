@@ -1,0 +1,130 @@
+# -*- coding: utf-8 -*-
+r"""@@DESC@@ — COM 组件注册（由 office-ribbon-builder 生成）
+
+由 install.ps1 调用，用自带 64 位 Python 执行。
+用法:
+    python.exe register_addin.py               # 注册
+    python.exe register_addin.py --unregister  # 反注册
+"""
+import ctypes
+import glob
+import os
+import sys
+import traceback
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+ERROR_LOG = os.path.join(os.environ.get("TEMP", HERE), "@@PRODUCT@@_register_error.log")
+
+
+def _hook(exc_type, exc_value, exc_tb):
+    try:
+        with open(ERROR_LOG, "w", encoding="utf-8") as f:
+            f.write("".join(traceback.format_exception(exc_type, exc_value, exc_tb)))
+    except Exception:
+        pass
+    sys.__excepthook__(exc_type, exc_value, exc_tb)
+
+
+sys.excepthook = _hook
+
+import winreg
+
+import @@MODULE@@
+
+CLSID_STR = @@MODULE@@.@@CLASS_NAME@@._reg_clsid_
+PROGID = @@MODULE@@.@@CLASS_NAME@@._reg_progid_
+DESC = @@MODULE@@.@@CLASS_NAME@@._reg_desc_
+PYTHON_INST = "@@MODULE@@.@@CLASS_NAME@@"
+ADDINS_PATH = r"@@ADDINS_PATH@@"
+
+RUNTIME_DIR = os.path.dirname(HERE)
+PYCOM_DLL = os.path.join(RUNTIME_DIR, "runtime", "Lib", "site-packages", "pywin32_system32", "pythoncom312.dll")
+if not os.path.exists(PYCOM_DLL):
+    found = glob.glob(os.path.join(RUNTIME_DIR, "runtime", "Lib", "site-packages", "pywin32_system32", "pythoncom*.dll"))
+    if found:
+        PYCOM_DLL = found[0]
+
+
+def _set(root, path, name, value, kind=winreg.REG_SZ):
+    key = winreg.CreateKey(root, path)
+    try:
+        winreg.SetValueEx(key, name, 0, kind, value)
+    finally:
+        key.Close()
+
+
+def _delete_tree(root, path):
+    try:
+        key = winreg.OpenKey(root, path)
+    except OSError:
+        return False
+    subs = []
+    i = 0
+    while True:
+        try:
+            subs.append(winreg.EnumKey(key, i))
+            i += 1
+        except OSError:
+            break
+    winreg.CloseKey(key)
+    for s in subs:
+        _delete_tree(root, path + "\\" + s)
+    try:
+        winreg.DeleteKey(root, path)
+        return True
+    except OSError:
+        return False
+
+
+def _write_class(root):
+    base = "Software\\Classes\\CLSID\\" + CLSID_STR
+    _set(root, base, "", PROGID)
+    _set(root, base + "\\InprocServer32", "", PYCOM_DLL)
+    _set(root, base + "\\InprocServer32", "ThreadingModel", "both")
+    _set(root, base + "\\ProgID", "", PROGID)
+    _set(root, base + "\\PythonCOM", "", PYTHON_INST)
+    _set(root, base + "\\PythonCOMPath", "", HERE)
+    _set(root, "Software\\Classes\\AppID\\" + CLSID_STR, "", DESC)
+    _set(root, "Software\\Classes\\" + PROGID, "", DESC)
+    _set(root, "Software\\Classes\\" + PROGID + "\\CLSID", "", CLSID_STR)
+
+
+def register():
+    if sys.maxsize <= (1 << 32):
+        raise RuntimeError("必须用 64 位 Python 注册")
+    if not os.path.exists(PYCOM_DLL):
+        raise RuntimeError("找不到 pythoncom DLL：" + PYCOM_DLL)
+    _write_class(winreg.HKEY_CURRENT_USER)
+    if ctypes.windll.shell32.IsUserAnAdmin():
+        try:
+            _write_class(winreg.HKEY_LOCAL_MACHINE)
+        except OSError:
+            pass
+    addin = ADDINS_PATH + "\\" + PROGID
+    _set(winreg.HKEY_CURRENT_USER, addin, "FriendlyName", DESC)
+    _set(winreg.HKEY_CURRENT_USER, addin, "Description", DESC)
+    _set(winreg.HKEY_CURRENT_USER, addin, "LoadBehavior", 3, winreg.REG_DWORD)
+    _set(winreg.HKEY_CURRENT_USER, addin, "CommandLineSafe", 0, winreg.REG_DWORD)
+    _delete_tree(winreg.HKEY_CURRENT_USER, "Software\\Classes\\Wow6432Node\\CLSID\\" + CLSID_STR)
+    _delete_tree(winreg.HKEY_CURRENT_USER, "Software\\Classes\\Wow6432Node\\" + PROGID)
+    print("COM registered:", PROGID, CLSID_STR)
+
+
+def unregister():
+    for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        if root == winreg.HKEY_LOCAL_MACHINE and not ctypes.windll.shell32.IsUserAnAdmin():
+            continue
+        for p in ("Software\\Classes\\CLSID\\" + CLSID_STR,
+                  "Software\\Classes\\AppID\\" + CLSID_STR,
+                  "Software\\Classes\\" + PROGID):
+            _delete_tree(root, p)
+    _delete_tree(winreg.HKEY_CURRENT_USER, ADDINS_PATH + "\\" + PROGID)
+    print("COM unregistered")
+
+
+if __name__ == "__main__":
+    if "--unregister" in sys.argv:
+        unregister()
+    else:
+        register()

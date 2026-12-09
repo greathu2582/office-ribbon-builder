@@ -1,0 +1,252 @@
+# -*- coding: utf-8 -*-
+r"""@@DESC@@ — Office COM 加载项（由 office-ribbon-builder 生成）
+
+产品标识 : @@PRODUCT@@
+Office   : @@OFFICE_APP@@
+ProgID   : @@PROGID@@
+CLSID    : @@CLSID@@
+
+本文件由生成器一次性产出；请勿手工修改占位符（应已被替换）。
+需要对按钮动作做调整时，修改生成配置里的 action.inline_code 后重新生成。
+"""
+import ctypes
+import ctypes.wintypes as wt
+import os
+import sys
+import traceback
+
+import pythoncom
+import win32api
+import win32com.client
+import win32con
+from win32com import universal
+from win32com.client import gencache
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ICON_DIR = os.path.join(HERE, "icons")
+APP_DIR = os.path.join(os.environ.get("APPDATA", HERE), "@@APP_DIR@@")
+LOG = os.path.join(APP_DIR, "addin.log")
+IDYES = 6
+
+# ---------- 顶层置顶与 Office 应用适配 ----------
+OFFICE_APP = "@@OFFICE_APP@@"          # excel / word / powerpoint
+ADDINS_PATH = r"@@ADDINS_PATH@@"       # 注册表 Addins 路径（相对 HKCU）
+
+# ---------- 图标加载（IPictureDisp）----------
+class _GUID(ctypes.Structure):
+    _fields_ = [
+        ("Data1", wt.DWORD),
+        ("Data2", wt.WORD),
+        ("Data3", wt.WORD),
+        ("Data4", ctypes.c_ubyte * 8),
+    ]
+
+
+IID_IPICTUREDISP = _GUID(
+    0x7BF80980, 0xBF32, 0x101A, (ctypes.c_ubyte * 8)(0x8B, 0xBB, 0x00, 0xAA, 0x00, 0x30, 0x0C, 0xAB)
+)
+
+
+def load_picture(name):
+    """把 icons/<name>.bmp 载成 IPictureDisp 供功能区使用；文件不存在返回 None。"""
+    path = os.path.join(ICON_DIR, name + ".bmp")
+    if not os.path.isfile(path):
+        return None
+    ptr = ctypes.c_void_p()
+    try:
+        hr = ctypes.windll.oleaut32.OleLoadPicturePath(
+            ctypes.c_wchar_p(path), None, 0, 0,
+            ctypes.byref(IID_IPICTUREDISP), ctypes.byref(ptr))
+    except Exception:
+        return None
+    if hr != 0 or not ptr.value:
+        return None
+    return pythoncom.ObjectFromAddress(ptr.value, pythoncom.IID_IDispatch)
+
+
+# ---------- 通用辅助（动作代码可直接使用）----------
+def log(msg):
+    try:
+        os.makedirs(APP_DIR, exist_ok=True)
+        with open(LOG, "a", encoding="utf-8") as f:
+            f.write(str(msg) + "\n")
+    except Exception:
+        pass
+
+
+def confirm(title, text):
+    return win32api.MessageBox(0, text, title, 0x00000004) == IDYES  # MB_YESNO
+
+
+def info(title, text):
+    win32api.MessageBox(0, text, title, 0x00000040)  # MB_ICONINFORMATION
+
+
+def error(title, text):
+    win32api.MessageBox(0, text, title, 0x00000010)  # MB_ICONERROR
+
+
+def get_app():
+    """返回当前 Office 应用对象。"""
+    try:
+        return win32com.client.GetActiveObject(@@APP_PROGID@@)
+    except Exception:
+        return None
+
+
+def get_context(preferred_app=None):
+    """返回动作代码的便捷上下文 (app, doc, sheet)。
+    Excel: doc=ActiveWorkbook, sheet=ActiveSheet；
+    Word:  doc=ActiveDocument, sheet=None；
+    PPT:   doc=ActivePresentation, sheet=None。
+    优先使用加载项 OnConnection 注入的 application，避免多实例时
+    GetActiveObject 取到错误进程；preferred_app 为空时才回退查找。
+    """
+    app = preferred_app if preferred_app is not None else get_app()
+    doc = None
+    sheet = None
+    if app is not None:
+        try:
+            if OFFICE_APP == "excel":
+                doc = app.ActiveWorkbook
+                sheet = app.ActiveSheet
+            elif OFFICE_APP == "word":
+                doc = app.ActiveDocument
+            elif OFFICE_APP == "powerpoint":
+                doc = app.ActivePresentation
+        except Exception:
+            pass
+    return app, doc, sheet
+
+
+class OfficeQuiet:
+    """批量操作时临时关闭屏幕刷新/事件/告警，按当前应用自动适配。
+    属性在某个应用中不存在时自动跳过，三个应用均可安全使用。
+    ExcelQuiet 保留为兼容别名。
+    """
+
+    # Word 的 DisplayAlerts 用 0 (wdAlertsNone)；PPT 无此属性，跳过即可
+    _PROPS = {
+        "excel": (("ScreenUpdating", False), ("EnableEvents", False),
+                  ("DisplayAlerts", False), ("AskToUpdateLinks", False)),
+        "word": (("ScreenUpdating", False), ("DisplayAlerts", 0)),
+        "powerpoint": (("ScreenUpdating", False), ("DisplayAlerts", 0)),
+    }
+
+    def __init__(self, app):
+        self.app = app
+        self.saved = {}
+
+    def __enter__(self):
+        if self.app is None:
+            return self
+        for name, val in self._PROPS.get(OFFICE_APP, ()):
+            try:
+                self.saved[name] = getattr(self.app, name)
+                setattr(self.app, name, val)
+            except Exception:
+                pass
+        return self
+
+    def __exit__(self, *a):
+        for name, val in self.saved.items():
+            try:
+                setattr(self.app, name, val)
+            except Exception:
+                pass
+        return False
+
+
+ExcelQuiet = OfficeQuiet
+
+
+# ---------- 注册 Office 类型库接口 ----------
+try:
+    gencache.EnsureModule("@@TYPELIB_GUID@@", 0, @@TYPELIB_MAJOR@@, @@TYPELIB_MINOR@@, bForDemand=True)
+except Exception:
+    log("EnsureModule: " + traceback.format_exc())
+
+try:
+    universal.RegisterInterfaces(
+        "{AC0714F2-3D04-11D1-AE7D-00A0C90F26F4}", 0, 1, 0, ["_IDTExtensibility2"])
+    universal.RegisterInterfaces(
+        "{2DF8D04C-5BFA-101B-BDE5-00AA0044DE52}", 0, 2, 7, ["IRibbonExtensibility"])
+except Exception:
+    log("RegisterInterfaces: " + traceback.format_exc())
+
+
+RIBBON_XML = @@RIBBON_XML@@
+
+IMAGE_MAP = @@IMAGE_MAP@@
+
+
+class @@CLASS_NAME@@:
+    _com_interfaces_ = ["_IDTExtensibility2", "IRibbonExtensibility"]
+    _public_methods_ = [@@PUBLIC_METHODS@@]
+    _reg_clsid_ = "@@CLSID@@"
+    _reg_progid_ = "@@PROGID@@"
+    _reg_desc_ = "@@DESC@@"
+    _reg_clsctx_ = pythoncom.CLSCTX_INPROC_SERVER
+
+    def __init__(self):
+        self.app = None
+        self._pics = {}
+
+    # ---------- IDTExtensibility2 ----------
+    def OnConnection(self, application, connectMode, addin, custom):
+        self.app = application
+        log("OnConnection %s" % connectMode)
+
+    def OnDisconnection(self, mode, custom):
+        self.app = None
+
+    def OnAddInsUpdate(self, custom):
+        pass
+
+    def OnStartupComplete(self, custom):
+        pass
+
+    def OnBeginShutdown(self, custom):
+        pass
+
+    # ---------- IRibbonExtensibility ----------
+    def GetCustomUI(self, ribbonId):
+        return RIBBON_XML
+
+    def OnRibbonLoad(self, ribbon):
+        pass
+
+    def GetImage(self, control):
+        """按按钮 tag 返回图标；tag 未配置时回退到按钮 id。"""
+        try:
+            ctrl = win32com.client.Dispatch(control)
+            tag = (ctrl.Tag or "").strip().lower()
+            cid = ""
+            try:
+                cid = (ctrl.ID or "").strip().lower()
+            except Exception:
+                pass
+            name = IMAGE_MAP.get(tag) or IMAGE_MAP.get(cid)
+            if not name:
+                return None
+            return load_picture(name)
+        except Exception:
+            return None
+
+    # ---------- 动作方法（由生成器内联）----------
+    def _run_action(self, method_name, control):
+        """统一包裹：初始化 COM、注入上下文变量、捕获异常。"""
+        pythoncom.CoInitialize()
+        try:
+            app, doc, sheet = get_context(getattr(self, "app", None))
+            control_obj = None
+            try:
+                control_obj = win32com.client.Dispatch(control)
+            except Exception:
+                pass
+            return getattr(self, method_name)(control_obj, app, doc, sheet)
+        except Exception:
+            log(method_name + ": " + traceback.format_exc())
+            error("@@DESC@@ - 执行失败", traceback.format_exc(limit=2))
+
+@@ACTION_METHODS@@

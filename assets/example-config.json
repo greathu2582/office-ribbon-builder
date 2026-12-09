@@ -1,0 +1,38 @@
+{
+  "product": "MyTools",
+  "office_app": "excel",
+  "version": "1.0.0",
+  "description": "我的办公工具箱",
+  "tab": {
+    "label": "我的工具"
+  },
+  "groups": [
+    {
+      "label": "常用",
+      "buttons": [
+        {
+          "id": "BtnHello",
+          "label": "打招呼",
+          "tag": "hello",
+          "icon": "default",
+          "screentip": "弹出问候",
+          "supertip": "演示：读取当前工作表名称并弹出提示。",
+          "action": {
+            "mode": "inline_code",
+            "inline_code": "if sheet is None:\n    info('我的工具', '请先打开一个工作表。')\nelse:\n    info('我的工具', '当前工作表：%s' % sheet.Name)"
+          }
+        },
+        {
+          "id": "BtnStamp",
+          "label": "盖时间戳",
+          "tag": "stamp",
+          "icon": "default",
+          "action": {
+            "mode": "inline_code",
+            "inline_code": "import datetime\nif sheet is None:\n    info('我的工具', '请先打开一个工作表。')\nelse:\n    cell = sheet.Cells(1, 1)\n    cell.Value = datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')\n    info('我的工具', '已在 A1 写入当前时间。')"
+          }
+        }
+      ]
+    }
+  ]
+}
